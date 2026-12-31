@@ -12,8 +12,8 @@ import { viewportStore } from '@/lib/map/viewport';
  * https://openwaters.io/api/ais/
  */
 const BASE = 'https://ais.openwaters.io/v1';
-const MAX_SPAN_LNG = 40;
-const MAX_SPAN_LAT = 25;
+const MAX_SPAN_LNG = 10;
+const MAX_SPAN_LAT = 10;
 const DEFAULT_BOUNDS: [number, number, number, number] = [-6, 48, 10, 56];
 
 const LOCODE_TO_NAME = new Map(PORTS.map((p) => [p.locode, p.name]));
