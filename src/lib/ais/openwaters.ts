@@ -65,7 +65,7 @@ export class OpenWatersAISSource implements LiveAISSource {
 
   async fetchVessels(signal?: AbortSignal): Promise<Vessel[]> {
     const [w, s, e, n] = this.requestBounds();
-    const bbox = `${w.toFixed(2)},${s.toFixed(2)},${e.toFixed(2)},${n.toFixed(2)}`;
+    const bbox = `${s.toFixed(2)},${w.toFixed(2)},${n.toFixed(2)},${e.toFixed(2)}`;
     const area = `bbox ${w.toFixed(1)},${s.toFixed(1)} → ${e.toFixed(1)},${n.toFixed(1)}`;
     this.lastFetchDetail = `${area} · request failed before a response`;
     const started = performance.now();
