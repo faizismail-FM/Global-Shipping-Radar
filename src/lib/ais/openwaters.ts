@@ -53,20 +53,20 @@ export class OpenWatersAISSource implements LiveAISSource {
   lastFetchDetail?: string;
 
   private requestBounds(): [number, number, number, number] {
-    const { bounds } = viewportStore.getState();
-    if (!bounds) return DEFAULT_BOUNDS;
-    let [w, s, e, n] = bounds;
-    const cx = (w + e) / 2;
-    const cy = (s + n) / 2;
-    if (e - w > MAX_SPAN_LNG) { w = cx - MAX_SPAN_LNG / 2; e = cx + MAX_SPAN_LNG / 2; }
-    if (n - s > MAX_SPAN_LAT) { s = cy - MAX_SPAN_LAT / 2; n = cy + MAX_SPAN_LAT / 2; }
-    return [Math.max(-180, w), Math.max(-85, s), Math.min(180, e), Math.min(85, n)];
-  }
+  const { bounds } = viewportStore.getState();
+  if (!bounds) return DEFAULT_BOUNDS;
+  let [w, s, e, n] = bounds;
+  const cx = (w + e) / 2;
+  const cy = (s + n) / 2;
+  if (e - w > MAX_SPAN_LNG) { w = cx - MAX_SPAN_LNG / 2; e = cx + MAX_SPAN_LNG / 2; }
+  if (n - s > MAX_SPAN_LAT) { s = cy - MAX_SPAN_LAT / 2; n = cy + MAX_SPAN_LAT / 2; }
+  return [Math.max(-180, w), Math.max(-85, s), Math.min(180, e), Math.min(85, n)];
+}
 
-  async fetchVessels(signal?: AbortSignal): Promise<Vessel[]> {
-    const [w, s, e, n] = this.requestBounds();
-    const bbox = `${s.toFixed(2)},${w.toFixed(2)},${n.toFixed(2)},${e.toFixed(2)}`;
-    const area = `bbox ${w.toFixed(1)},${s.toFixed(1)} → ${e.toFixed(1)},${n.toFixed(1)}`;
+async fetchVessels(signal?: AbortSignal): Promise<Vessel[]> {
+  const [w, s, e, n] = this.requestBounds();
+  const bbox = `${s.toFixed(2)},${w.toFixed(2)},${n.toFixed(2)},${e.toFixed(2)}`;
+  const area = `bbox ${s.toFixed(1)},${w.toFixed(1)} → ${n.toFixed(1)},${e.toFixed(1)}`;
     this.lastFetchDetail = `${area} · request failed before a response`;
     const started = performance.now();
 
