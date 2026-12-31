@@ -1,5 +1,5 @@
 import type { DataSource } from '@/types';
-import { getLiveSource, AISSTREAM_DEFAULT_BOUNDS } from '@/lib/ais';
+import { getLiveSource, DEFAULT_BOUNDS } from '@/lib/ais';
 import { viewportStore } from '@/lib/map/viewport';
 import { getEngine } from '@/lib/simulation';
 import { setVesselSourceInfo } from '@/lib/providers';
@@ -30,8 +30,8 @@ export async function applyDataSource(source: DataSource, options: { flyToCovera
     if (live.viewportSensitive) {
       if (zoomedOut) {
         // Seed the viewport so the first poll already targets the default area while the map flies there.
-        viewportStore.setState({ bounds: AISSTREAM_DEFAULT_BOUNDS, zoom: 5 });
-        const [w, s, e, n] = AISSTREAM_DEFAULT_BOUNDS;
+        viewportStore.setState({ bounds: DEFAULT_BOUNDS, zoom: 5 });
+        const [w, s, e, n] = DEFAULT_BOUNDS;
         mapBus.dispatch({ type: 'fitBounds', bounds: [[w, s], [e, n]], padding: 40 });
       }
     } else {

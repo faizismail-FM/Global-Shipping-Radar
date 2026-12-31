@@ -152,9 +152,7 @@ Copy `.env.example` to `.env`. All variables are optional.
 | `PUBLIC_MAP_STYLE_URL` | CARTO Dark Matter | MapLibre style JSON URL for the dark theme. `local` forces the bundled offline style. |
 | `PUBLIC_MAP_STYLE_URL_LIGHT` | CARTO Positron | Style URL for the light theme. |
 | `PUBLIC_SIM_INTERVAL_MS` | `2000` | Default simulation update interval in milliseconds (users can change it in the UI). |
-| `PUBLIC_DEFAULT_DATA_SOURCE` | `simulated` | `simulated`, `digitraffic` or `aisstream`: which vessel data source new visitors start with. |
-| `AISSTREAM_API_KEY` | – | **Server-only** (no `PUBLIC_` prefix). Enables the Global AIS relay. Create a free key at aisstream.io and set it in Vercel → Project → Settings → Environment Variables. |
-| `AISSTREAM_WS_URL` | AISStream's endpoint | Server-only override of the WebSocket URL, used with the mock server in tests. |
+| `PUBLIC_DEFAULT_DATA_SOURCE` | `simulated` | `simulated`, `digitraffic` or `openwaters`: which vessel data source new visitors start with. |
 | `HLAG_CLIENT_ID` / `HLAG_CLIENT_SECRET` | unset (demo records only) | Server-only. Hapag-Lloyd API Portal application credentials (Track & Trace product). Enables live container tracking through `/api/containers/track`. |
 | `HLAG_API_BASE` | `https://api.hlag.com/hlag/external/v2` | Server-only override of the Hapag-Lloyd API base URL, used with the mock server in tests. |
 
@@ -187,29 +185,17 @@ Two live sources ship:
 | Source | Coverage | Key | How it reaches the browser |
 | --- | --- | --- | --- |
 | **Baltic AIS** — `DigitrafficAISSource` | Baltic Sea (Finnish AIS network) | none | Browser calls Digitraffic directly (CORS-enabled). |
-| **Global AIS** — `AISStreamSource` | Worldwide, vessels in the current map view | `AISSTREAM_API_KEY` (free at [aisstream.io](https://aisstream.io)) | Browser calls the server relay `GET /api/ais/aisstream?bbox=w,s,e,n`, a Vercel serverless function (`src/pages/api/ais/aisstream.ts`, `@astrojs/vercel` adapter). The relay opens AISStream's WebSocket with the key, subscribes to the bounding box, collects `PositionReport` and `ShipStaticData` messages for ~6 s and returns a JSON snapshot. Responses are CDN-cached for 15 s and bounding boxes are snapped to a 5° grid so nearby viewers share connections (AISStream allows 3 concurrent connections per account). The client accumulates tracks across polls (15 min TTL) and re-polls 1.5 s after the map stops moving, so panning loads new areas. A world view is capped to a 40°×25° window around the map centre. |
-
-Set `PUBLIC_DEFAULT_DATA_SOURCE=digitraffic` or `aisstream` to start visitors in live mode. Without `AISSTREAM_API_KEY` the Global AIS option stays visible but reports "not configured" in the live status pill.
+| **Global AIS** — `OpenWatersAISSource` | Worldwide, up to about 10° × 10° at the map centre | none (non-commercial) | Browser calls Open Waters directly (CORS-enabled). |
+Set `PUBLIC_DEFAULT_DATA_SOURCE=digitraffic` or `openwaters` to start visitors in live mode.
 
 **Adding another source.** Implement `LiveAISSource` and register it in `getLiveSource()` (`src/lib/ais/index.ts`); the UI, engine and feed service need no changes. Mark it `viewportSensitive` if results depend on the map view.
-
-**Local testing of the relay.** `scripts/mock-aisstream.mjs` is a stand-in for AISStream's WebSocket:
-
-```bash
-node scripts/mock-aisstream.mjs 9123
-AISSTREAM_API_KEY=test-key AISSTREAM_WS_URL=ws://127.0.0.1:9123 npm run dev
-curl "http://localhost:4321/api/ais/aisstream?bbox=-6,48,10,56"
-```
 
 **Seeing what the feed is doing.** Every poll is logged in three places:
 
 | Where | What you see | How |
 | --- | --- | --- |
-| In the app | **Feed log** inside the Simulation / "Data & simulation" panel (activity icon in the top bar) while a live source is active. Each line: time, outcome, vessel count with +added/−dropped, duration, and detail such as the requested bounding box, AIS message count, relay timing, CDN cache HIT/MISS and expired tracks. Copy (clipboard) and clear buttons. | Open the panel and expand **Feed log**. |
+| In the app | **Feed log** inside the Simulation / "Data & simulation" panel (activity icon in the top bar) while a live source is active. Each line: time, outcome, vessel count with +added/−dropped, duration, and detail such as the requested bounding box and vessel count. Copy (clipboard) and clear buttons. | Open the panel and expand **Feed log**. |
 | Browser console | The same lines prefixed `[GSR live]`. | F12 → Console. By default they use `console.debug` (enable the *Verbose* level). Turn on **Settings → Log live feed to console** to log at info/warn/error level instead. |
-| Server (relay) | The WebSocket side: `[aisstream relay] bbox=… window=… connect=…ms messages=… positions=… statics=… total=…ms`, plus a `failed` line with the reason when the stream errors or closes early. | Vercel → project → **Logs** (runtime logs of the `/api/ais/aisstream` function). Locally these print in the `npm run dev` terminal. |
-
-The relay itself can be probed with `curl "https://<your-site>/api/ais/aisstream?probe=1"` (`{"configured":true}` when the key is set) or with a bounding box as above.
 
 **Data labels.** Page headers show **Simulated data** until a live source has actually delivered vessels; the Vessels and Alerts pages then switch to a green **Live AIS · <source>** badge. Pages whose content is always generated (Ports, Routes, Container Tracking, Voyage Search) keep the simulated label in live mode.
 
@@ -314,8 +300,8 @@ npm run build      # outputs ./dist
 
 Deploy `dist/` to any static host (Netlify, Vercel, Cloudflare Pages, S3 + CloudFront, GitHub Pages, nginx). Notes:
 
-- Set `PUBLIC_*` variables at build time; they are inlined into the bundle. `AISSTREAM_API_KEY` is read at request time by the relay function.
-- The build uses `@astrojs/vercel`: pages are static, and only `src/pages/api/*` routes become serverless functions (Node 22, 30 s max duration). Other static hosts can still serve the site, but the Global AIS relay needs a Node runtime there.
+- Set `PUBLIC_*` variables at build time; they are inlined into the bundle.
+- The build uses `@astrojs/vercel`: pages are static, and only `src/pages/api/*` routes become serverless functions (Node 22, 30 s max duration). Other static hosts can still serve the site, but the container tracking relay needs a Node runtime there.
 - The MapLibre web worker is emitted as a separate asset in `dist/_astro/`; make sure your host serves `.js` files with a JavaScript MIME type (all mainstream hosts do).
 - If you self-host basemap tiles, point `PUBLIC_MAP_STYLE_URL` at your style and allow the tile/glyph/sprite hosts in any Content-Security-Policy.
 - The bundled fallback outlines (`public/data/world-110m.geojson`, ~170 kB) are only fetched when the remote basemap fails.

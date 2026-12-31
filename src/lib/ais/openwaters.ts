@@ -12,38 +12,44 @@ import { viewportStore } from '@/lib/map/viewport';
  * https://openwaters.io/api/ais/
  */
 const BASE = 'https://ais.openwaters.io/v1';
-const MAX_SPAN_LNG = 10;
-const MAX_SPAN_LAT = 10;
-const DEFAULT_BOUNDS: [number, number, number, number] = [-6, 48, 10, 56];
+// Anonymous area cap is 100 sq deg; stay just under it so rounding never exceeds it.
+const MAX_SPAN_LNG = 9.9;
+const MAX_SPAN_LAT = 9.9;
+export const DEFAULT_BOUNDS: [number, number, number, number] = [-3, 48, 6.9, 56];
 
 const LOCODE_TO_NAME = new Map(PORTS.map((p) => [p.locode, p.name]));
 const NAME_TO_NAME = new Map(PORTS.map((p) => [p.name.toUpperCase(), p.name]));
 const resolveDestination = (key: string) => LOCODE_TO_NAME.get(key) ?? NAME_TO_NAME.get(key) ?? null;
 
-interface OpenWatersVessel {
+/** Properties of one GeoJSON feature; unknown values are omitted by the API. */
+interface OpenWatersProps {
   mmsi: number;
-  imo?: number;
+  imo?: number | string;
   name?: string;
-  callSign?: string;
-  shipType?: number;
-  lat: number;
-  lon: number;
-  sog: number;
-  cog: number;
+  callsign?: string;
+  type?: number;
+  sog?: number;
+  cog?: number;
   heading?: number;
-  navStatus?: number;
+  nav_status?: number;
   destination?: string;
   eta?: string | { month: number; day: number; hour: number; minute: number };
   length?: number;
-  width?: number;
-  lastSeen?: string;
+  beam?: number;
+  position_at?: string;
+  seen?: string;
+}
+
+interface OpenWatersFeature {
+  geometry: { coordinates: [number, number] } | null;
+  properties: OpenWatersProps;
 }
 
 export class OpenWatersAISSource implements LiveAISSource {
   readonly id = 'openwaters';
   readonly name = 'Open Waters AIS (global)';
   readonly attribution = 'AIS data via Open Waters';
-  readonly attributionUrl = 'https://openwaters.io';
+  readonly attributionUrl = 'https://openwaters.io/ais/';
   readonly coverage = {
     bounds: [-180, -85, 180, 85] as [number, number, number, number],
     label: 'Global · vessels in the current map view',
@@ -52,11 +58,16 @@ export class OpenWatersAISSource implements LiveAISSource {
   readonly viewportSensitive = true;
   lastFetchDetail?: string;
 
+  private retryAfter = 0;
+
   private requestBounds(): [number, number, number, number] {
   const { bounds } = viewportStore.getState();
   if (!bounds) return DEFAULT_BOUNDS;
   let [w, s, e, n] = bounds;
-  const cx = (w + e) / 2;
+  const cx = normalizeLongitude((w + e) / 2);
+  const halfW = (e - w) / 2;
+  w = cx - halfW;
+  e = cx + halfW;
   const cy = (s + n) / 2;
   if (e - w > MAX_SPAN_LNG) { w = cx - MAX_SPAN_LNG / 2; e = cx + MAX_SPAN_LNG / 2; }
   if (n - s > MAX_SPAN_LAT) { s = cy - MAX_SPAN_LAT / 2; n = cy + MAX_SPAN_LAT / 2; }
@@ -70,28 +81,38 @@ async fetchVessels(signal?: AbortSignal): Promise<Vessel[]> {
     this.lastFetchDetail = `${area} · request failed before a response`;
     const started = performance.now();
 
-    const res = await fetch(`${BASE}/vessels?bbox=${bbox}&max_age=15m`, {
+    const wait = Math.ceil((this.retryAfter - Date.now()) / 1000);
+    if (wait > 0) throw new Error(`Open Waters rate limit · retrying in ${wait} s`);
+
+    const res = await fetch(`${BASE}/vessels?bbox=${bbox}&max_age=30m&kind=vessel`, {
       signal,
       headers: { accept: 'application/json' },
     });
     const fetchMs = Math.round(performance.now() - started);
 
+    if (res.status === 429) {
+      this.retryAfter = Date.now() + (Number(res.headers.get('retry-after')) || 60) * 1000;
+    }
     if (!res.ok) {
       throw new Error(`Open Waters responded ${res.status}`);
     }
 
-    const body = (await res.json()) as { vessels?: OpenWatersVessel[] };
-    const raw = body.vessels ?? [];
+    const body = (await res.json()) as { features?: OpenWatersFeature[] };
+    const raw = body.features ?? [];
     const now = Date.now();
     const vessels: Vessel[] = [];
 
-    for (const v of raw) {
-      if (!Number.isFinite(v.lat) || !Number.isFinite(v.lon) || Math.abs(v.lat) > 90) continue;
-      const sog = v.sog >= 102.3 ? 0 : v.sog;
+    for (const feature of raw) {
+      if (!feature.geometry) continue;
+      const v = feature.properties;
+      const [lon, lat] = feature.geometry.coordinates;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90) continue;
+      const sog = v.sog === undefined || v.sog >= 102.3 ? 0 : v.sog;
+      const cog = v.cog ?? 0;
       const heading = v.heading !== undefined && v.heading >= 0 && v.heading < 360
         ? v.heading
-        : v.cog >= 0 && v.cog < 360 ? v.cog : 0;
-      const status = statusFromNav(v.navStatus ?? 15, sog);
+        : cog >= 0 && cog < 360 ? cog : 0;
+      const status = statusFromNav(v.nav_status ?? 15, sog);
       const destination = cleanAisDestination(v.destination, resolveDestination);
       const { flag, flagCode } = flagFromMmsi(v.mmsi);
       const eta = v.eta ? decodeAisEta(this.packEta(v.eta), now) : undefined;
@@ -101,13 +122,13 @@ async fetchVessels(signal?: AbortSignal): Promise<Vessel[]> {
         name: (v.name || `MMSI ${v.mmsi}`).replace(/@+$/g, '').trim() || `MMSI ${v.mmsi}`,
         imo: v.imo ? String(v.imo) : '',
         mmsi: String(v.mmsi),
-        type: v.shipType ? vesselTypeFromAis(v.shipType) : 'other',
+        type: v.type ? vesselTypeFromAis(v.type) : 'other',
         source: 'ais',
         flag,
         flagCode,
-        callSign: v.callSign || undefined,
-        latitude: v.lat,
-        longitude: normalizeLongitude(v.lon),
+        callSign: v.callsign || undefined,
+        latitude: lat,
+        longitude: normalizeLongitude(lon),
         speed: Math.round(sog * 10) / 10,
         heading: Math.round(heading),
         status,
@@ -116,11 +137,11 @@ async fetchVessels(signal?: AbortSignal): Promise<Vessel[]> {
         arrivalPort: destination,
         eta: eta ?? '',
         vesselLength: v.length ?? 0,
-        vesselWidth: v.width ?? 0,
+        vesselWidth: v.beam ?? 0,
         capacityTEU: 0,
         operator: '',
         route: [],
-        lastUpdated: v.lastSeen ?? new Date(now).toISOString(),
+        lastUpdated: v.position_at ?? v.seen ?? new Date(now).toISOString(),
         laneId: '',
         voyage: '',
         delayHours: 0,
@@ -132,7 +153,7 @@ async fetchVessels(signal?: AbortSignal): Promise<Vessel[]> {
     return vessels;
   }
 
-  private packEta(eta: OpenWatersVessel['eta']): number {
+  private packEta(eta: OpenWatersProps['eta']): number {
     if (!eta) return 0;
     if (typeof eta === 'string') {
       const d = new Date(eta);

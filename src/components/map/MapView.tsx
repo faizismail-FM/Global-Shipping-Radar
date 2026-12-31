@@ -321,7 +321,7 @@ export function MapView() {
     const ro = new ResizeObserver(() => scene.resize());
     ro.observe(container);
 
-    // Publish the viewport for viewport-driven data sources (e.g. AISStream).
+    // Publish the viewport for viewport-driven data sources (e.g. Open Waters).
     const publishViewport = () => {
       const b = scene.map.getBounds();
       viewportStore.setState({ bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], zoom: scene.map.getZoom() });

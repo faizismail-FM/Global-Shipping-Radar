@@ -5,6 +5,11 @@ const STORAGE_KEY = 'gsr:settings:v1';
 
 const DEFAULT_INTERVAL = Number(import.meta.env.PUBLIC_SIM_INTERVAL_MS ?? 2000);
 
+function envDataSource(): Settings['dataSource'] {
+  const value = import.meta.env.PUBLIC_DEFAULT_DATA_SOURCE;
+  return value === 'openwaters' || value === 'digitraffic' ? value : 'simulated';
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'light',
   themeChosen: false,
@@ -16,7 +21,7 @@ export const DEFAULT_SETTINGS: Settings = {
   distanceUnit: 'nm',
   sidebarCollapsed: false,
   feedLogging: false,
-  dataSource: (['digitraffic', 'aisstream'].includes(import.meta.env.PUBLIC_DEFAULT_DATA_SOURCE ?? '') ? (import.meta.env.PUBLIC_DEFAULT_DATA_SOURCE as 'digitraffic' | 'aisstream') : 'simulated'),
+  dataSource: envDataSource(),
 };
 
 function load(): Settings {
@@ -26,6 +31,8 @@ function load(): Settings {
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<Settings>;
     const merged = { ...DEFAULT_SETTINGS, ...parsed };
+    // AISStream shut down: move saved choices to Open Waters.
+    if ((parsed.dataSource as string) === 'aisstream') merged.dataSource = 'openwaters';
     // Only an explicit choice overrides the default theme; earlier builds persisted the old default.
     if (!parsed.themeChosen) merged.theme = DEFAULT_SETTINGS.theme;
     return merged;

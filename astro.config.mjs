@@ -8,7 +8,7 @@ import vercel from '@astrojs/vercel';
 export default defineConfig({
   integrations: [react()],
   // Pages stay static; only routes that opt out (`export const prerender = false`,
-  // e.g. the AISStream relay under src/pages/api) become serverless functions.
+  // e.g. the container tracking relay under src/pages/api) become serverless functions.
   output: 'static',
   adapter: vercel({ maxDuration: 30 }),
   vite: {
